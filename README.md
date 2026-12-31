@@ -17,3 +17,6 @@ If a request fails, the built-in coach answers instead.
 
 Limits: the built-in coach is keyword-based, not a language model. The HTTP API
 listens on localhost only, handles one request at a time and keeps no history.
+
+## Prompts
+`prompts/` holds a base coach prompt and one per essay style. Paste base.txt, then a style file. The program does not load them automatically.
