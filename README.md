@@ -29,3 +29,7 @@ listens on localhost only, handles one request at a time and keeps no history.
 run from this folder). No training or fine-tuning is done here. The coaching rules are
 instructions to the model and can be broken, so check replies before student use.
 The built-in offline coach does not review drafts.
+
+## Legal scholar mode
+    ESSAYBOT_PROMPT=prompts/legal-scholar.txt ./run.sh
+Not legal advice. The model can invent citations, so verify every authority.

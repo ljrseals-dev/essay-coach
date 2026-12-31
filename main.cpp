@@ -176,13 +176,19 @@ std::expected<string, string> api_reply(const std::vector<Msg>& history) {
     return reply;
 }
 
+bool legal() { return env("ESSAYBOT_PROMPT").contains("legal"); }
+
+string fallback(const string& input) {
+    return legal() ? "Legal scholar mode needs a model. Start it with run.sh or set ESSAYBOT_URL." : offline_reply(input);
+}
+
 string respond(std::vector<Msg>& history, const string& input) {
     history.push_back({"user", input});
     string reply;
     if (!env("ESSAYBOT_URL").empty()) {
         if (auto r = api_reply(history)) reply = *r;
-        else reply = std::format("[{}; using offline coach]\n{}", r.error(), offline_reply(input));
-    } else reply = offline_reply(input);
+        else reply = std::format("[{}; no model reply]\n{}", r.error(), fallback(input));
+    } else reply = fallback(input);
     history.push_back({"assistant", reply});
     if (history.size() > 12) history.erase(history.begin(), history.begin() + 2);
     return reply;
@@ -246,8 +252,9 @@ int main(int argc, char** argv) {
         if (port < 1 || port > 65535) { std::cerr << "bad port\n"; return 1; }
         return serve(port);
     }
-    std::cout << "EssayBot: free write, a specific form, draft review or brainstorming?\n"
+    if (!legal()) std::cout << "EssayBot: free write, a specific form, draft review or brainstorming?\n"
                  "(/draft to paste several lines, quit to exit)\n";
+    if (legal()) std::cout << "Legal scholar mode (not legal advice). What is your question and jurisdiction?\n";
     std::vector<Msg> history;
     for (string line; std::cout << "> " && std::getline(std::cin, line) && line != "quit";) {
         if (line == "/draft") {  // multi-line paste, finished by /end
