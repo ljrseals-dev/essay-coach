@@ -1,0 +1,19 @@
+# EssayBot (C++23)
+Needs Linux, macOS or WSL, GCC 13+ (or a recent Clang), and `curl` for API mode.
+
+    g++ -std=c++23 -O2 main.cpp -o essaybot
+    ./essaybot                 # chat (offline coach)
+    ./essaybot --serve 8080    # local HTTP API
+    curl -d 'braided outline' http://127.0.0.1:8080/chat
+
+## LLM mode (OpenAI-style chat completions endpoint)
+Local model, stays offline (e.g. Ollama, with a model you have already pulled):
+
+    export ESSAYBOT_URL=http://127.0.0.1:11434/v1/chat/completions
+    export ESSAYBOT_MODEL=<your-model-name>
+
+Hosted API: set ESSAYBOT_URL, ESSAYBOT_MODEL and ESSAYBOT_KEY from your provider.
+If a request fails, the built-in coach answers instead.
+
+Limits: the built-in coach is keyword-based, not a language model. The HTTP API
+listens on localhost only, handles one request at a time and keeps no history.
