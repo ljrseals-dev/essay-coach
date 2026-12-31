@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <expected>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -19,23 +21,23 @@
 
 using std::string, std::string_view;
 
-struct Style { string_view key, name, what, prompt, outline; };
+struct Style { string_view key, name, what, prompt, questions; };
 constexpr std::array<Style, 5> styles{{
  {"hermit","Hermit Crab Essay","Borrows the shell of a non-essay form (recipe, list, questionnaire) for personal reflection.",
   "Write a packing list for a move you did not want to make.",
-  "1. Pick a shell that fits the subject.\n2. Obey its rules at first.\n3. Let personal detail strain the form.\n4. Break one rule at the turning point."},
+  "Which form fits your material, and which of its rules will your story strain against?"},
  {"braided","Braided Essay","Weaves two or more threads so they illuminate each other.",
   "Braid a family recipe, a fact about tides, and one argument you remember.",
-  "1. Choose 2-3 threads.\n2. Open each with a concrete scene or fact.\n3. Alternate, repeating one image across threads.\n4. Let the threads meet near the end."},
+  "What are your two or three threads, and what image could appear in each?"},
  {"defamiliar","Defamiliarization Essay","Makes the familiar strange to force fresh perception.",
   "Describe brushing your teeth as a ritual seen by a visitor.",
-  "1. Choose something routine.\n2. Remove its usual name.\n3. Describe only what the senses report.\n4. Reveal why it matters to you."},
+  "Which routine thing will you stop naming, and what do your senses report first?"},
  {"segmented","Segmented Essay","Breaks text into sections; meaning arises through juxtaposition.",
   "Five numbered moments about one question you never answered.",
-  "1. Origin\n2. Evidence\n3. Counterpoint\n4. Echo\n5. Opening (leave it unresolved)"},
+  "Which two moments change each other when placed side by side?"},
  {"humor","Humorous Essay","Uses wit, irony and comic timing to explore a personal theme.",
   "Defend your worst habit as a serious scholar would.",
-  "1. State an absurd claim sincerely.\n2. Escalate with specific evidence.\n3. Undercut yourself.\n4. End on the true feeling under the joke."},
+  "What is the sincere point under the joke, and what exact detail makes it funny?"},
 }};
 
 string lower(string_view s) {
@@ -51,7 +53,7 @@ string offline_reply(string_view input) {
     string out;
     for (const Style* s : hits) {
         out += std::format("{}: {}\n", s->name, s->what);
-        if (q.contains("outline") || q.contains("how")) out += std::format("{}\n", s->outline);
+        if (q.contains("questions") || q.contains("how")) out += std::format("{}\n", s->questions);
         else out += std::format("Try: {}\n", s->prompt);
     }
     if (!out.empty()) return out;
@@ -59,7 +61,7 @@ string offline_reply(string_view input) {
         for (const auto& s : styles) out += std::format("{}: {}\n", s.name, s.prompt);
         return out;
     }
-    out = "Offline coach. Name a style, adding 'outline' for steps, or ask for 'prompts'.\n";
+    out = "Offline coach. Name a style, adding 'questions' for steps, or ask for 'prompts'.\n";
     for (const auto& s : styles) out += std::format("- {} ({})\n", s.name, s.key);
     return out;
 }
@@ -131,10 +133,13 @@ string env(const char* name) { const char* v = std::getenv(name); return v ? v :
 // Runs curl with its whole config on stdin, so the API key never appears in the process list.
 std::expected<string, string> api_reply(const std::vector<Msg>& history) {
     const string url = env("ESSAYBOT_URL"), key = env("ESSAYBOT_KEY"), model = env("ESSAYBOT_MODEL");
+    const string path = env("ESSAYBOT_PROMPT").empty() ? "prompts/system.txt" : env("ESSAYBOT_PROMPT");
+    std::ifstream file(path);
+    const string system{std::istreambuf_iterator<char>(file), {}};
+    if (system.empty()) return std::unexpected("cannot read " + path);
     string body = std::format("{{\"model\":\"{}\",\"messages\":[{{\"role\":\"system\",\"content\":"
-        "\"You are a concise creative nonfiction coach for IB and Cambridge students. Cover hermit crab, "
-        "braided, defamiliarization, segmented and humorous essays. Coach; do not write graded work for them.\"}}",
-        escape(model, true));
+        "\"{}\"}}",
+        escape(model, true), escape(system, true));
     for (const auto& m : history)
         body += std::format(",{{\"role\":\"{}\",\"content\":\"{}\"}}", m.role, escape(m.text, true));
     body += "]}";
@@ -149,7 +154,7 @@ std::expected<string, string> api_reply(const std::vector<Msg>& history) {
     if (pid == 0) {
         dup2(in[0], 0); dup2(out[1], 1);
         for (int fd : {in[0], in[1], out[0], out[1]}) close(fd);
-        execlp("curl", "curl", "-q", "-sS", "--fail", "--max-time", "120", "-K", "-", nullptr);
+        execlp("curl", "curl", "-q", "-sS", "--fail", "--max-time", "900", "-K", "-", nullptr);
         _exit(127);
     }
     close(in[0]); close(out[1]);
@@ -164,7 +169,11 @@ std::expected<string, string> api_reply(const std::vector<Msg>& history) {
     close(out[0]);
     int status = 0; waitpid(pid, &status, 0);
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return std::unexpected("API request failed");
-    return extract_content(resp);
+    auto reply = extract_content(resp);
+    if (reply) {  // some local models inline their reasoning
+        if (auto end = reply->find("</think>"); end != string::npos) reply->erase(0, end + 8);
+    }
+    return reply;
 }
 
 string respond(std::vector<Msg>& history, const string& input) {
@@ -237,8 +246,15 @@ int main(int argc, char** argv) {
         if (port < 1 || port > 65535) { std::cerr << "bad port\n"; return 1; }
         return serve(port);
     }
-    std::cout << "EssayBot. Type 'help', or 'quit' to exit.\n";
+    std::cout << "EssayBot: free write, a specific form, draft review or brainstorming?\n"
+                 "(/draft to paste several lines, quit to exit)\n";
     std::vector<Msg> history;
-    for (string line; std::cout << "> " && std::getline(std::cin, line) && line != "quit";)
+    for (string line; std::cout << "> " && std::getline(std::cin, line) && line != "quit";) {
+        if (line == "/draft") {  // multi-line paste, finished by /end
+            std::cout << "Paste your draft, then /end on its own line.\n";
+            line.clear();
+            for (string part; std::getline(std::cin, part) && part != "/end";) line += part + '\n';
+        }
         if (!line.empty()) std::cout << respond(history, line) << '\n';
+    }
 }

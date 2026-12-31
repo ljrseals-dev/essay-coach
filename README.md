@@ -19,4 +19,13 @@ Limits: the built-in coach is keyword-based, not a language model. The HTTP API
 listens on localhost only, handles one request at a time and keeps no history.
 
 ## Prompts
-`prompts/` holds a base coach prompt and one per essay style. Paste base.txt, then a style file. The program does not load them automatically.
+`prompts/` holds a base coach prompt and one per essay style. Paste base.txt, then a style file. Only system.txt is loaded automatically.
+
+## One-command setup (pretrained model via Ollama)
+    ./run.sh                    # qwen3.8:27b, about 32 GB memory
+    ./run.sh gpt-oss:20b        # about 16 GB
+    ./run.sh deepseek-r1:70b    # about 64 GB
+`prompts/system.txt` is the coach prompt, loaded automatically (override with ESSAYBOT_PROMPT;
+run from this folder). No training or fine-tuning is done here. The coaching rules are
+instructions to the model and can be broken, so check replies before student use.
+The built-in offline coach does not review drafts.
